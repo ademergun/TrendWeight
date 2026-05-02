@@ -3,6 +3,7 @@ package com.example.myapplication
 import android.Manifest
 import android.annotation.SuppressLint
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
 import android.util.Log
 import android.widget.Toast
@@ -177,8 +178,37 @@ fun ModeCard(
 
 @Composable
 fun BodyWeightScreen(viewModel: BleViewModel) {
+    val context = LocalContext.current
     val weightKg by viewModel.bodyWeightKg.collectAsState()
+    val isLbs by viewModel.isLbs.collectAsState()
     val connectionState by viewModel.connectionState.collectAsState()
+
+    val displayWeight = if (isLbs) weightKg * 2.20462f else weightKg
+    val displayUnit = if (isLbs) "LBS" else "KG"
+
+    val blePermissions = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+        arrayOf(Manifest.permission.BLUETOOTH_SCAN, Manifest.permission.BLUETOOTH_CONNECT)
+    } else {
+        arrayOf(Manifest.permission.ACCESS_FINE_LOCATION)
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions()
+    ) { results ->
+        if (results.values.all { it }) {
+            viewModel.startScanning()
+        } else {
+            Toast.makeText(context, "Bluetooth permission required", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    fun scanWithPermission() {
+        if (blePermissions.all { ContextCompat.checkSelfPermission(context, it) == PackageManager.PERMISSION_GRANTED }) {
+            viewModel.startScanning()
+        } else {
+            permissionLauncher.launch(blePermissions)
+        }
+    }
 
     Column(
         modifier = Modifier.fillMaxSize().padding(24.dp),
@@ -190,14 +220,29 @@ fun BodyWeightScreen(viewModel: BleViewModel) {
             }
             Text("Body Weight", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
         }
-        Spacer(modifier = Modifier.height(100.dp))
+        Spacer(modifier = Modifier.height(60.dp))
         Text(
-            text = "%.1f".format(weightKg),
+            text = "%.1f".format(displayWeight),
             fontSize = 100.sp,
             fontWeight = FontWeight.Black,
             color = MaterialTheme.colorScheme.primary
         )
-        Text("KG", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+        Text(displayUnit, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.Gray)
+        Spacer(modifier = Modifier.height(12.dp))
+        Row(
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text("KG", fontWeight = if (!isLbs) FontWeight.Bold else FontWeight.Normal,
+                color = if (!isLbs) MaterialTheme.colorScheme.primary else Color.Gray)
+            Switch(
+                checked = isLbs,
+                onCheckedChange = { viewModel.toggleWeightUnit() },
+                modifier = Modifier.padding(horizontal = 12.dp)
+            )
+            Text("LBS", fontWeight = if (isLbs) FontWeight.Bold else FontWeight.Normal,
+                color = if (isLbs) MaterialTheme.colorScheme.primary else Color.Gray)
+        }
         Spacer(modifier = Modifier.height(48.dp))
         Card(
             colors = CardDefaults.cardColors(
@@ -216,7 +261,7 @@ fun BodyWeightScreen(viewModel: BleViewModel) {
         }
         Spacer(modifier = Modifier.weight(1f))
         Button(
-            onClick = { viewModel.startScanning() },
+            onClick = { scanWithPermission() },
             modifier = Modifier.fillMaxWidth().height(56.dp),
             shape = RoundedCornerShape(16.dp)
         ) {
@@ -231,6 +276,7 @@ fun FoodAiScannerScreen(viewModel: BleViewModel) {
     val context = LocalContext.current
     val weightGrams by viewModel.weightGrams.collectAsState()
     val selectedFood by viewModel.selectedFood.collectAsState()
+    val cameraSuggestions by viewModel.cameraSuggestions.collectAsState()
     var showCamera by remember { mutableStateOf(true) }
 
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
@@ -265,6 +311,27 @@ fun FoodAiScannerScreen(viewModel: BleViewModel) {
                     colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.Black.copy(alpha = 0.5f))
                 ) {
                     Icon(Icons.Default.Close, contentDescription = null, tint = Color.White)
+                }
+            }
+        }
+
+        // Camera suggestions — tap the correct food when ML Kit only detects a category
+        if (cameraSuggestions.isNotEmpty() && selectedFood == null) {
+            Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp)) {
+                Text("Is it one of these?", style = MaterialTheme.typography.labelLarge, color = Color.Gray)
+                Spacer(modifier = Modifier.height(6.dp))
+                // Wrap chips across multiple rows so all suggestions are visible
+                val rows = cameraSuggestions.chunked(3)
+                rows.forEach { rowItems ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        rowItems.forEach { food ->
+                            SuggestionChip(
+                                onClick = { viewModel.selectFood(food); showCamera = false },
+                                label = { Text(food.name) }
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(4.dp))
                 }
             }
         }

@@ -58,6 +58,9 @@ class ScaleBleManager(private val context: Context) {
         }
     }
 
+    private val scanTimeoutHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val scanTimeoutMs = 20_000L
+
     fun startScan() {
         if (bluetoothAdapter == null || !bluetoothAdapter.isEnabled) {
             _connectionState.value = "Enable Bluetooth first"
@@ -69,9 +72,19 @@ class ScaleBleManager(private val context: Context) {
         }
         _connectionState.value = "Scanning..."
         bleScanner.startScan(scanCallback)
+
+        // Auto-stop after 20 seconds if no scale found
+        scanTimeoutHandler.removeCallbacksAndMessages(null)
+        scanTimeoutHandler.postDelayed({
+            if (_connectionState.value == "Scanning...") {
+                stopScan()
+                _connectionState.value = "No scale found — tap to retry"
+            }
+        }, scanTimeoutMs)
     }
 
     private fun stopScan() {
+        scanTimeoutHandler.removeCallbacksAndMessages(null)
         bleScanner?.stopScan(scanCallback)
     }
 
@@ -150,7 +163,7 @@ class ScaleBleManager(private val context: Context) {
             val wHigh = value[4].toInt() and 0xFF
             val wLow = value[5].toInt() and 0xFF
             val weightRaw = (wHigh shl 8) or wLow
-            val weightKg = weightRaw / 325.65f
+            val weightKg = weightRaw / 338.2f
             _weightGrams.value = weightKg * 1000f
         }
     }
